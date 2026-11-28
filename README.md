@@ -2,6 +2,14 @@
 
 A desktop addon manager for World of Warcraft. AddOn Ledger keeps each game installation's addon library separate.
 
+## Install
+
+Download an installer from [GitHub Releases](https://github.com/OminousOne/WoWAddonManager/releases). Each successful build from a push to `main` publishes a new release. To upgrade, download and install a newer build.
+
+- **macOS** — Open the DMG for your Mac (`arm64` for Apple Silicon, `x64` for Intel) and drag AddOn Ledger into Applications. These builds use ad-hoc signing and may be blocked by Gatekeeper.
+- **Linux x64** — On Debian or Ubuntu, install the downloaded `.deb` with `sudo apt install ./<filename>.deb` (replace `<filename>` with the downloaded name). On other distributions, make the AppImage executable and launch it.
+- **Windows x64** — Run the `.exe` installer. The installer has no publisher signature.
+
 ## Run from source
 
 Install Node.js 24 or later, then run:
@@ -47,6 +55,4 @@ npm test
 npm run package
 ```
 
-The packages are written to `dist/`. The GitHub Actions **Desktop builds** workflow builds Linux x64 AppImage and Debian packages, macOS DMGs for Apple Silicon and Intel, and the Windows x64 installer. It then launches each packaged app against temporary Retail and Classic libraries. Download installers from the workflow run's artifacts.
-
-On Debian or Ubuntu, use the `.deb` if your system restricts user namespaces for AppImages. The macOS builds use ad-hoc signing and are not notarized. The Windows installer has no publisher signature.
+The packages are written to `dist/`. The GitHub Actions **Desktop builds** workflow also builds each target and launches the packaged app against temporary Retail and Classic libraries. Pull requests and manual runs make their builds available as workflow artifacts.

@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  group: desktop-${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,6 +50,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run package
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
       - name: Configure the Linux sandbox helper for the unpacked smoke test
         if: runner.os == 'Linux'
         run: |
@@ -62,3 +64,48 @@ jobs:
           name: AddOn Ledger - ${{ matrix.name }}
           path: ${{ matrix.artifact }}
           if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: AddOn Ledger - *
+          path: installers
+          merge-multiple: true
+      - name: Publish tested installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          mac=(installers/*.dmg)
+          appimage=(installers/*.AppImage)
+          deb=(installers/*.deb)
+          windows=(installers/*.exe)
+          if (( ${#mac[@]} != 2 || ${#appimage[@]} != 1 || ${#deb[@]} != 1 || ${#windows[@]} != 1 )); then
+            echo 'Expected two macOS DMGs, a Linux AppImage and DEB, and a Windows installer.' >&2
+            exit 1
+          fi
+
+          tag="build-${GITHUB_RUN_NUMBER}"
+          installers=("${mac[@]}" "${appimage[@]}" "${deb[@]}" "${windows[@]}")
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "Release $tag is already published."
+              exit 0
+            fi
+            gh release upload "$tag" "${installers[@]}" --clobber
+          else
+            gh release create "$tag" "${installers[@]}" --draft --target "$GITHUB_SHA" \
+              --title "AddOn Ledger build ${GITHUB_RUN_NUMBER}" \
+              --notes "[Install instructions](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/README.md#install) · [Build and test results](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+          fi
+          gh release edit "$tag" --draft=false
