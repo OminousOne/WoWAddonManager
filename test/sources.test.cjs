@@ -61,7 +61,7 @@ test('WowUp Hub searches the Forever catalog and selects stable downloads per cl
     { ...stable, id: 3, published_at: '2026-11-22', prerelease: true },
     { ...stable, id: 4, published_at: '2026-11-23', download_url: 'https://unrelated.example/Questie.zip' },
     stable,
-    { ...stable, id: 252900, published_at: '2026-11-01' },
+    { ...stable, id: 252900, published_at: '2026-11-01', body: '<p>Earlier fixes</p>' },
   ] };
   const another = { id: 275, repository_name: 'Better Vendor Price', releases: [
     { ...stable, id: 7, name: 'BetterVendorPrice.zip',
@@ -91,11 +91,15 @@ test('WowUp Hub searches the Forever catalog and selects stable downloads per cl
   assert.deepEqual(detail.versions, ['1.60.1']);
   assert.equal(detail.description, 'Quest helper');
   assert.equal(detail.changelog, 'Fixes');
-  assert.equal((await catalog.release('wowup', '47671', forever)).revision, '252911');
+  const current = await catalog.release('wowup', '47671', forever);
+  assert.equal(current.revision, '252911');
+  assert.equal(await current.loadChangelog(), 'Fixes');
   const recorded = await catalog.release('wowup', '47671', forever, '252910');
   assert.equal(recorded.revision, '252910');
   assert.equal(recorded.url, older.download_url);
-  assert.equal((await catalog.release('wowup', '47671', forever, '252900')).revision, '252900');
+  const earlier = await catalog.release('wowup', '47671', forever, '252900');
+  assert.equal(earlier.revision, '252900');
+  assert.equal(await earlier.loadChangelog(), 'Earlier fixes');
   await assert.rejects(catalog.release('wowup', '47671', forever, '3'), /installed release is unavailable/);
   await assert.rejects(catalog.release('wowup', '47671', { edition: 'era' }), /No compatible release/);
 });
@@ -236,6 +240,33 @@ test('WoWInterface project combines gallery, description, and compatibility from
   assert.equal(project.image, photo);
   assert.equal(project.canInstall, true);
   assert.equal((await catalog.project('wowinterface', '11', { edition: 'era' })).canInstall, false);
+  const release = await catalog.release('wowinterface', '11', { edition: 'retail' });
+  assert.equal(await release.loadChangelog(), '• Fixed a bug');
+});
+
+test('Tukui update notes select the matching version from the addon history', async () => {
+  const history = {
+    elvui: '### Version 16.021 [ November 25th 2026 ]\nNewer changes\n'
+      + '### Version 16.02 [ November 22nd 2026 ]\r\n* Matching changes\r\n'
+      + '### Version 16.01 [ November 3rd 2026 ]\nOlder changes',
+    tukui: 'July 29 2024 : Version 20.44\n\n* Matching changes\n\nJuly 27 2023 : Version 20.38\nOlder changes',
+  };
+  const versions = { elvui: '16.02', tukui: '20.44' };
+  const catalog = newCatalog('', async (url) => {
+    const [, , endpoint, id] = url.pathname.split('/');
+    if (endpoint === 'changelog') return new Response(history[id]);
+    assert.equal(endpoint, 'addon');
+    return Response.json({ slug: id, version: versions[id], patch: ['12.1.5'],
+      url: `https://api.tukui.org/v1/download/${id}` });
+  });
+  const client = { edition: 'retail' };
+  for (const id of Object.keys(history)) {
+    const release = await catalog.release('tukui', id, client);
+    assert.equal(await release.loadChangelog(), '* Matching changes');
+  }
+  versions.tukui = '20.463';
+  const release = await catalog.release('tukui', 'tukui', client);
+  assert.equal(await release.loadChangelog(), '');
 });
 
 test('CurseForge project converts its full description and changelog to readable text', async () => {

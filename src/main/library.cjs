@@ -241,8 +241,13 @@ function createLibrary(store) {
       results.push(...await Promise.all(batch.map(async ([key, addon]) => {
         try {
           const latest = await catalog.release(addon.source, addon.id, client);
-          return { key, revision: addon.revision, version: latest.version,
-            status: newer(addon, latest) ? 'available' : 'current' };
+          const result = { key, revision: addon.revision, version: latest.version, status: 'current' };
+          if (newer(addon, latest)) {
+            result.status = 'available';
+            const changelog = await latest.loadChangelog?.().catch(() => '');
+            if (changelog) result.changelog = changelog;
+          }
+          return result;
         } catch (error) {
           return { key, revision: addon.revision, status: 'unavailable', reason: error.message };
         }

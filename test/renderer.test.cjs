@@ -21,6 +21,8 @@ function element(tag) {
     getAttribute(name) { return this.attributes.get(name); },
     removeAttribute(name) { this.attributes.delete(name); },
     focus() { this.focused = true; },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
     querySelector(selector) {
       if (!this.descendants.has(selector)) this.descendants.set(selector, element(selector));
       return this.descendants.get(selector);
@@ -153,6 +155,44 @@ test('announces Discover searches and restores focus to the project card on retu
   const [restored] = $('#catalog').querySelectorAll('[data-project-link]');
   assert.equal(restored.focused, true);
   assert.equal($('#catalog-status').children[1].textContent, warning);
+});
+
+test('opens patch notes from an available update and clears them between addons', async () => {
+  const client = { id: 'A', label: 'Retail', directory: '/retail' };
+  const example = { key: 'wowup:1', source: 'wowup', title: 'Example', folder: 'Example', revision: '1' };
+  const other = { ...example, key: 'wowup:2', title: 'Other', folder: 'Other' };
+  const changelog = 'First fix\nSecond fix';
+  const $ = await loadRenderer({
+    sources: async () => ({ curseforge: false }),
+    editions: async () => [client],
+    addons: async () => [example, other],
+    updates: async () => [
+      { key: example.key, revision: '1', version: '2.0', status: 'available', changelog },
+      { key: other.key, revision: '1', version: '2.0', status: 'available' },
+    ],
+  });
+  const actions = $('#results').querySelectorAll('[aria-label]');
+  assert.deepEqual(actions.map((action) => action.getAttribute('aria-label')), [
+    'Patch notes for Example', 'Update Example', 'Details for Example', 'Update Other', 'Details for Other',
+  ]);
+  const [patchNotes, , exampleDetails, , otherDetails] = actions;
+  patchNotes.listeners.click();
+  assert.equal($('#addon-dialog').open, true);
+  const [notes] = $('#addon-dialog-notes').children;
+  const [summary, body] = notes.children;
+  assert.equal(notes.open, true);
+  assert.equal(summary.textContent, 'Patch notes for 2.0');
+  assert.equal(summary.focused, true);
+  assert.equal(body.textContent, changelog);
+  assert.ok($('#addon-dialog-actions').children.some((action) => action.textContent === 'Update addon'));
+
+  $('#dialog-close').listeners.click();
+  exampleDetails.listeners.click();
+  assert.equal($('#addon-dialog-notes').children[0].open, false);
+  $('#dialog-close').listeners.click();
+  otherDetails.listeners.click();
+  assert.deepEqual($('#addon-dialog-notes').children, []);
+  assert.ok($('#addon-dialog-actions').children.some((action) => action.textContent === 'Update addon'));
 });
 
 test('distinguishes a saved CurseForge key from the environment fallback', async () => {

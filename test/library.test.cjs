@@ -150,19 +150,32 @@ test('repairs the installed CurseForge file when a newer release is available', 
     downloadUrl: 'https://edge.forgecdn.net/example-v2.zip' };
   const files = [installed];
   const calls = [];
+  let changelogAvailable = true;
   const catalog = newCatalog('fixture-key', async (url) => {
     calls.push(url.pathname);
     if (url.pathname === '/v1/mods/11') return Response.json({ data: { gameId: 432, name: 'Example' } });
     if (url.pathname === '/v1/mods/11/files') return Response.json({ data: files });
     if (url.pathname === '/v1/mods/11/files/1') return Response.json({ data: installed });
+    if (url.pathname === '/v1/mods/11/files/2/changelog' && changelogAvailable) {
+      return Response.json({ data: '<p>Added a new option.</p>' });
+    }
     if (url.href === installed.downloadUrl) return new Response(archiveContents);
     return new Response(null, { status: 404 });
   });
   const key = 'curseforge:11';
   await library.install(client, catalog, 'curseforge', '11');
+  calls.length = 0;
+  assert.deepEqual(await library.updates(client, catalog), [
+    { key, revision: '1', version: 'Example v1', status: 'current' },
+  ]);
+  assert.deepEqual(calls, ['/v1/mods/11', '/v1/mods/11/files']);
   await library.pin(client, key, true);
   await fs.rm(path.join(live, 'Beta'), { recursive: true });
   files.unshift(latest);
+  assert.deepEqual(await library.updates(client, catalog), [
+    { key, revision: '1', version: 'Example v2', status: 'available', changelog: 'Added a new option.' },
+  ]);
+  changelogAvailable = false;
   assert.deepEqual(await library.updates(client, catalog), [
     { key, revision: '1', version: 'Example v2', status: 'available' },
   ]);

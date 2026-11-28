@@ -226,6 +226,28 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
       && compatible(file.versions, client));
   }
 
+  async function hubChangelog(id, file) {
+    const inline = webText(file.body).trim();
+    if (inline) return inline;
+    const { release } = await cached(`${hub}/${id}/releases/${file.id}`, 'wowup');
+    return webText(release?.body).trim();
+  }
+
+  async function tukuiReleaseChangelog(id, version) {
+    const history = await fetchText(`${tukui}/changelog/${id}`, 'tukui');
+    // ElvUI uses Markdown headings, while Tukui prefixes version headings with a date.
+    const headings = [...history.matchAll(/^(?:#{1,6}[ \t]+|[^:\r\n]+:[ \t]+)?Version[ \t]+(\S+)[^\r\n]*/gim)];
+    const index = headings.findIndex((heading) => heading[1] === version);
+    if (index === -1) return '';
+    const heading = headings[index];
+    return history.slice(heading.index + heading[0].length, headings[index + 1]?.index).trim();
+  }
+
+  async function forgeChangelog(endpoint, fileId) {
+    const { data } = await json(`${endpoint}/files/${fileId}/changelog`, 'curseforge');
+    return webText(data).trim();
+  }
+
   function hubEntry(item, file) {
     const isCompatible = Boolean(file);
     return { ...publicEntry('wowup', {
@@ -331,7 +353,8 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
         if (details?.release) file = hubRelease(hubFiles([details.release]), client, revision);
       }
       if (file) return { source, id, title: addon.repository_name, version: file.name || file.tag_name,
-        time: Date.parse(file.published_at), revision: String(file.id), url: file.download_url };
+        time: Date.parse(file.published_at), revision: String(file.id), url: file.download_url,
+        loadChangelog: () => hubChangelog(id, file) };
     }
     if (source === 'wowinterface' && /^\d{1,12}$/.test(id)) {
       const entry = await getWowiListing(id);
@@ -341,7 +364,8 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
           const currentRevision = `${item.UIDate}:${item.UIMD5 || item.UIVersion}`;
           if (revision === undefined || revision === currentRevision) {
             return { source, id, title: item.UIName, version: item.UIVersion, time: Number(item.UIDate),
-              revision: currentRevision, url: item.UIDownload, hash: item.UIMD5 && ['md5', item.UIMD5] };
+              revision: currentRevision, url: item.UIDownload, hash: item.UIMD5 && ['md5', item.UIMD5],
+              loadChangelog: async () => forumText(item.UIChangeLog) };
           }
         }
       }
@@ -350,7 +374,7 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
       const item = await json(`${tukui}/addon/${id}`, source);
       if (item.url && (revision === undefined || revision === item.version) && compatible(item.patch, client)) {
         return { source, id, title: item.name, version: item.version, time: Date.parse(item.last_update),
-          revision: item.version, url: item.url };
+          revision: item.version, url: item.url, loadChangelog: () => tukuiReleaseChangelog(id, item.version) };
       }
     }
     if (source === 'curseforge' && /^\d{1,12}$/.test(id)) {
@@ -373,7 +397,8 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
         if (!url) throw new Error('CurseForge has no downloadable file for this project.');
         const hash = file.hashes?.find(({ algo }) => algo === 1 || algo === 2);
         return { source, id, title: mod.name, version: file.displayName || file.fileName,
-          time: Date.parse(file.fileDate), revision: String(file.id), url, hash: hash && [hash.algo === 1 ? 'sha1' : 'md5', hash.value] };
+          time: Date.parse(file.fileDate), revision: String(file.id), url, hash: hash && [hash.algo === 1 ? 'sha1' : 'md5', hash.value],
+          loadChangelog: () => forgeChangelog(endpoint, file.id) };
       }
     }
     if (revision !== undefined) {
@@ -391,9 +416,8 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
       const { addon } = await cached(`${hub}/${id}`, source);
       const files = hubFiles(addon.releases);
       const latest = hubRelease(files, client);
-      const changelog = latest?.body || (latest && await cached(`${hub}/${id}/releases/${latest.id}`, source)
-        .then(({ release }) => release.body).catch(() => ''));
-      return { ...hubEntry(addon, latest), description: webText(addon.description), changelog: webText(changelog),
+      const changelog = latest ? await hubChangelog(id, latest).catch(() => '') : '';
+      return { ...hubEntry(addon, latest), description: webText(addon.description), changelog,
         versions: [...new Set(files.flatMap((file) => file.versions))], version: latest?.name || latest?.tag_name,
         time: Date.parse(latest?.published_at), screenshots: images(source, (latest?.previews || []).map(({ url }) => url)),
       };
@@ -432,8 +456,7 @@ function newCatalog(key = process.env.CURSEFORGE_API_KEY?.trim(), fetcher = fetc
       const listed = (mod.latestFiles || []).filter((file) => compatibleForgeFile(file, client))
         .sort((a, b) => Date.parse(b.fileDate) - Date.parse(a.fileDate))[0];
       const latest = mod.allowModDistribution === false ? listed : await latestForgeFile(endpoint, client).catch(() => listed);
-      const changelog = latest ? await json(`${endpoint}/files/${latest.id}/changelog`, source)
-        .then(({ data }) => webText(data)).catch(() => '') : '';
+      const changelog = latest ? await forgeChangelog(endpoint, latest.id).catch(() => '') : '';
       const entry = forgeEntry(mod);
       const versions = forgeVersions(mod);
       return { ...entry, description: description || entry.summary, changelog,
