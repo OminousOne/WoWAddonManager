@@ -50,6 +50,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run package
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
       - name: Configure the Linux sandbox helper for the unpacked smoke test
         if: runner.os == 'Linux'
         run: |
