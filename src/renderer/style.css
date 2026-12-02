@@ -453,6 +453,13 @@ dialog .actions { margin-top: 18px; }
 }
 .release-notes[open] summary::before { transform: rotate(135deg); }
 .release-notes .project-copy { padding-top: 10px; }
+#addon-dialog .release-notes {
+  padding: 10px 12px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+#addon-dialog .release-notes p { margin: 0; }
 .screenshot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; }
 .screenshot-button { padding: 0; overflow: hidden; background: transparent; border: 1px solid var(--frame); border-radius: var(--radius); }
 .screenshot-button .addon-media { aspect-ratio: 1.7; }

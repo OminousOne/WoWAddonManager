@@ -193,7 +193,16 @@ function render() {
     title.append(el('small', addon.custom ? 'Custom addon' : addon.author || (addon.source ? sourceNames[addon.source] : addon.folder)));
     const status = updateFor(addon);
     const version = el('span', addon.version || '—');
-    if (status?.status === 'available') version.append(el('small', status.version, 'warning'));
+    if (status?.status === 'available') {
+      version.append(el('small', status.version, 'warning'));
+      if (status.changelog) {
+        const notes = button('Patch notes', () => showAddon(addon, true));
+        notes.className = 'text-button';
+        notes.disabled = state.busy;
+        notes.setAttribute('aria-label', `Patch notes for ${addon.title || addon.folder}`);
+        version.append(notes);
+      }
+    }
     const stateLabel = addon.damaged ? 'Missing files' : addon.pinned ? 'Pinned' : status?.status === 'available'
       ? 'Update available' : status?.status === 'current' ? 'Up to date' : status?.status === 'unavailable'
         ? 'Check failed' : addon.source ? 'Installed' : 'Manual';
@@ -281,7 +290,7 @@ function confirmRemove(addon) {
   dialog.showModal();
 }
 
-function showAddon(addon) {
+function showAddon(addon, openNotes = false) {
   const dialog = $('#addon-dialog');
   const update = updateFor(addon);
   $('#addon-dialog-title').textContent = addon.title || addon.folder;
@@ -291,6 +300,16 @@ function showAddon(addon) {
   if (addon.damaged) details.push('One or more managed addon folders are missing.');
   $('#addon-dialog-details').textContent = details.join(' · ');
   $('#addon-dialog-folders').replaceChildren(...(addon.folders || [addon.folder]).map((folder) => el('li', folder)));
+  const notesSlot = $('#addon-dialog-notes');
+  notesSlot.replaceChildren();
+  let summary;
+  if (update?.status === 'available' && update.changelog) {
+    const notes = el('details', null, 'release-notes');
+    summary = el('summary', update.version ? `Patch notes for ${update.version}` : 'Patch notes');
+    notes.open = openNotes;
+    notes.append(summary, el('p', update.changelog, 'project-copy'));
+    notesSlot.append(notes);
+  }
   const action = (label, type, primary) => button(label, () => {
     dialog.close();
     changeAddon(addon, type);
@@ -313,6 +332,7 @@ function showAddon(addon) {
   }
   $('#addon-dialog-actions').replaceChildren(...actions);
   dialog.showModal();
+  if (openNotes) summary?.focus();
 }
 
 function updateAll() {
