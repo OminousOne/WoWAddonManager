@@ -1,0 +1,17 @@
+{
+  "name": "ledger-github-catalog",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "scripts": {
+    "test": "node --test checks/*.mjs",
+    "start": "node src/main.mjs",
+    "fixture": "node src/fixture.mjs"
+  },
+  "dependencies": {
+    "yauzl": "3.4.0"
+  }
+}
