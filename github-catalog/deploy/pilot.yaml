@@ -1,0 +1,120 @@
+# Review-only template. Default replicas=0; image refs and connector selector
+# are deliberately not deployable. No secrets, Ingress, load balancer or DNS.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ledger-catalog
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: catalog-runtime
+  namespace: ledger-catalog
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-read
+  namespace: ledger-catalog
+spec:
+  type: ClusterIP
+  selector: {app: ledger-catalog}
+  ports:
+    - {name: http, port: 8787, targetPort: http}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ledger-catalog
+  namespace: ledger-catalog
+spec:
+  serviceName: catalog-read
+  replicas: 0
+  selector:
+    matchLabels: {app: ledger-catalog}
+  template:
+    metadata:
+      labels: {app: ledger-catalog}
+    spec:
+      serviceAccountName: catalog-runtime
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: read-api
+          image: invalid.example/review-only/ledger-catalog:unapproved
+          ports:
+            - {name: http, containerPort: 8787}
+          env:
+            - {name: LEDGER_CATALOG_BIND, value: "0.0.0.0"}
+            - {name: LEDGER_CATALOG_DB, value: /data/catalog.sqlite}
+          volumeMounts:
+            - {name: data, mountPath: /data, readOnly: true}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+        # Operator gate: replace this placeholder with an approved worker entrypoint
+        # and initialization step; current implementation has no live transport.
+        - name: index-worker
+          image: invalid.example/review-only/ledger-worker:unapproved
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 96Mi}
+            limits: {cpu: '1', memory: 384Mi}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: review-required
+        resources:
+          requests: {storage: 2Gi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-by-default
+  namespace: ledger-catalog
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-only-from-reviewed-connector
+  namespace: ledger-catalog
+spec:
+  podSelector:
+    matchLabels: {app: ledger-catalog}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {catalog-connector-approved: review-required}
+          podSelector:
+            matchLabels: {catalog-connector-approved: review-required}
+      ports:
+        - {protocol: TCP, port: 8787}
